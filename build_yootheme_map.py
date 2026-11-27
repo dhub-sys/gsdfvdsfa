@@ -201,32 +201,45 @@ def main(xlsx, outdir):
             lines.append(f"<em>{e(g('Σημείωση'))}</em>")
         if norm(g("Εξουσιοδοτημένο Service")) == norm("Ναι"):
             lines.append("✔ Εξουσιοδοτημένο service")
-        lines.append(f'<a href="https://www.google.com/maps/dir/?api=1&destination={lat},{lng}" target="_blank" rel="noopener">Οδηγίες →</a>')
         items.append({"type": "map_item", "props": {
             "location": f"{lat:.6f},{lng:.6f}",
             "title": name,
             "meta": f"{city}, {nomos}".strip(", "),
-            "content": "<p>" + "<br>".join(lines) + "</p>",
+            "content": "<br>".join(lines),
+            "link": f"https://www.google.com/maps/dir/?api=1&destination={lat:.6f},{lng:.6f}",
         }})
 
+    # Μορφή όπως το export του YOOtheme Pro 5 (Library → My Layouts → Upload)
     element = {
         "name": "Χάρτης συνεργατών",
         "type": "map",
-        "props": {
-            "type": "roadmap", "zoom": "7", "height": "600", "controls": True, "zooming": True, "dragging": True,
-            "clustering": True, "popup_max_width": "300", "show_title": True, "show_meta": True, "show_content": True,
-        },
         "children": items,
+        "props": {
+            "clustering": True, "content_margin": "small", "content_style": "text-meta", "controls": True,
+            "dragging": True, "height": "600", "link_size": "small", "link_style": "primary",
+            "link_text": "Οδηγίες", "link_target": True, "margin_bottom": "default", "margin_top": "default",
+            "max_zoom": "18", "meta_align": "above-title", "meta_color": "primary", "meta_element": "div",
+            "meta_style": "h6", "min_zoom": "5", "poi": False, "popup_max_width": "300",
+            "show_content": True, "show_image": False, "show_link": True, "show_meta": True, "show_title": True,
+            "title_element": "h3", "title_hover_style": "reset", "title_margin": "remove", "title_style": "h5",
+            "type": "roadmap", "zoom": "6", "zooming": True,
+        },
     }
     json.dump(cache, open(cpath, "w", encoding="utf-8"), ensure_ascii=False)
     out_json = os.path.join(outdir, "yootheme-partners-map.json")
-    json.dump(element, open(out_json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    layout = {"type": "layout", "name": "Χάρτης συνεργατών", "children": [
-        {"type": "section", "props": {}, "children": [
-            {"type": "row", "props": {}, "children": [
-                {"type": "column", "props": {}, "children": [element]}]}]}]}
+    json.dump(dict(element, version="5.0.56"), open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
+    layout = {"type": "layout", "children": [
+        {"type": "section", "props": {"image_position": "center-center", "style": "default", "title_breakpoint": "xl",
+                                      "title_position": "top-left", "title_rotation": "left",
+                                      "vertical_align": "middle", "width": "default"},
+         "children": [{"type": "row", "children": [
+             {"type": "column", "props": {"image_position": "center-center", "position_sticky_breakpoint": "m"},
+              "children": [element]}]}]}],
+        "version": "5.0.56",
+        "modified": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
+        "name": "Χάρτης συνεργατών"}
     json.dump(layout, open(os.path.join(outdir, "yootheme-partners-layout.json"), "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+              ensure_ascii=False, separators=(",", ":"))
     out_x = os.path.join(outdir, "synergates-geocoded.xlsx")
     wb.save(out_x)
     print(f"\n{len(items)} pins -> {out_json}\n{n_check} για έλεγχο -> {out_x}")
