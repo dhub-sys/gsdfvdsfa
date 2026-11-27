@@ -74,6 +74,7 @@
   DATA.forEach(function (p, i) {
     p.i = i;
     p.idx = " " + latin([p.n, p.ne, p.c, p.ce, p.r, p.re, p.a, p.ae].join(" ")) + " ";
+    p.loc = " " + latin([p.c, p.ce, p.r, p.re].join(" ")) + " ";
   });
 
   // ---- φόρτωση Leaflet (αν δεν υπάρχει ήδη) από cdnjs
@@ -132,8 +133,20 @@
     if (li && li.scrollIntoView) li.scrollIntoView({ block: "nearest" });
   }
 
+  // Αλφαβητικά· στα ελληνικά πρώτα τα ονόματα με ελληνικούς χαρακτήρες, μετά τα λατινικά
+  var GREEK = /^[^A-Za-z\u0370-\u03ff\u1f00-\u1fff]*[\u0370-\u03ff\u1f00-\u1fff]/;
+  function alpha(a, b) {
+    var na = L_(a, "n"), nb = L_(b, "n");
+    if (!EN) {
+      var ga = GREEK.test(na) ? 0 : 1, gb = GREEK.test(nb) ? 0 : 1;
+      if (ga !== gb) return ga - gb;
+    }
+    return na.localeCompare(nb, EN ? "en" : "el", { sensitivity: "base", numeric: true });
+  }
+
   function show(items, opt) {
     opt = opt || {};
+    items = items.slice().sort(function (a, b) { return (a._d != null && b._d != null) ? a._d - b._d : alpha(a, b); });
     cluster.clearLayers();
     items.forEach(function (p) { cluster.addLayer(markers[p.i]); });
     list.innerHTML = items.map(function (p) {
@@ -159,7 +172,10 @@
     if (/^\d{3,5}$/.test(digits)) return DATA.filter(function (p) { return p.z && String(p.z).indexOf(digits) === 0; });
     var toks = latin(q).split(" ").filter(Boolean);
     if (!toks.length) return DATA.slice();
-    // πρώτα ολόκληρες λέξεις ("Περιστέρι" -> μόνο Περιστέρι, όχι "Περιστερίδης")
+    // 1) πόλη/νομός ("Αθήνα" -> συνεργάτες στην Αθήνα, όχι κάποια "ΑΘΗΝΑ" στο όνομα)
+    var inPlace = DATA.filter(function (p) { return p.loc.indexOf(" " + toks.join(" ") + " ") > -1; });
+    if (inPlace.length) return inPlace;
+    // 2) ολόκληρες λέξεις ("Περιστέρι" -> όχι "Περιστερίδης")
     var exact = DATA.filter(function (p) { return toks.every(function (t) { return p.idx.indexOf(" " + t + " ") > -1; }); });
     if (exact.length) return exact;
     return DATA.filter(function (p) { return toks.every(function (t) { return p.idx.indexOf(" " + t) > -1 || (t.length > 3 && p.idx.indexOf(t) > -1); }); });
@@ -188,6 +204,7 @@
 
   root.querySelector("form").addEventListener("submit", function (e) {
     e.preventDefault();
+    clearTimeout(timer);          // μην "σβήσει" η αναζήτηση-ενώ-γράφεις το αποτέλεσμα
     if (!map) return;
     var q = inQ.value.trim();
     if (!q) return;
