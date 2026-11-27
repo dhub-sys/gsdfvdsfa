@@ -10,7 +10,8 @@
 Αν η στήλη «Χάρτης Google» έχει "lat,lng", χρησιμοποιείται αυτούσια (χειροκίνητη διόρθωση).
 
 Έξοδος:
-  out/yootheme-partners-map.json   -> YOOtheme Builder: + → Library → Upload
+  out/yootheme-partners-map.json    -> YOOtheme Builder: Library → My Elements → Upload
+  out/yootheme-partners-layout.json -> YOOtheme Builder: Library → My Layouts → Upload (εναλλακτικά)
   out/synergates-geocoded.xlsx     -> το Excel με Lat/Lng και στήλη «Έλεγχος» (ΕΛΕΓΞΤΕ = προσεγγιστικό)
 """
 import html, json, math, os, re, sys, time, unicodedata, urllib.request, urllib.error
@@ -28,6 +29,55 @@ def km(a, b):
     la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((la2-la1)/2)**2 + math.cos(la1)*math.cos(la2)*math.sin((lo2-lo1)/2)**2
     return 12742 * math.asin(math.sqrt(h))
+
+
+# --- Έλεγχος ότι το αποτέλεσμα του Google είναι πράγματι ο συνεργάτης -----------------
+_GR = [("ΕΥ","ev"),("ΑΥ","av"),("ΜΠ","b"),("ΝΤ","d"),("ΓΚ","g"),("ΓΓ","g"),("ΟΥ","u"),("ΑΙ","e"),("ΕΙ","i"),("ΟΙ","i"),("ΥΙ","i"),
+       ("ΘΘ","th"),("Θ","th"),("Χ","ch"),("Ψ","ps"),("Ξ","x"),("Α","a"),("Β","v"),("Γ","g"),("Δ","d"),("Ε","e"),
+       ("Ζ","z"),("Η","i"),("Ι","i"),("Κ","k"),("Λ","l"),("Μ","m"),("Ν","n"),("Ο","o"),("Π","p"),("Ρ","r"),
+       ("Σ","s"),("Σ","s"),("Τ","t"),("Υ","i"),("Φ","f"),("Ω","o")]
+_NAME_STOP = ("kai","sia","oe","ee","ike","ae","epe","monopros","etair","anonim","afoi","iii","ii","group","grup",
+              "idravl","ydravl","therm","klima","clima","idi","eidi","igiin","empor","techn","texn","ipires",
+              "michan","mixan","katask","kentr","energ","ilektr","electr","shop","pro","service","servis")
+_FIRST_NAMES = ("georg","ioan","giann","konst","kost","nikol","dimit","vasil","panag","panai","chris","andre",
+                "spiri","emman","manol","anton","athan","thano","theod","micha","stavr","evag","eleft","ilia","petr",
+                "sotir","apost","sofi","mari","zoi","agel","kiria","alex","stef","stil","stel","fot","char","kosm",
+                "evan","mich","leon","kasi","athin","ermi","klean","efthi","efti","evthi","evti","sava","pavl","gerasim")
+_STREET_STOP = ("leof","odos","chlm","klm","thes","plat","agi","agio","agia","nea","neo","par","parodos","anonim")
+
+def tr(s):
+    s = norm(s)
+    for a, b in _GR:
+        s = s.replace(a, b)
+    s = s.lower().replace("y", "i").replace("ph", "f").replace("w", "v").replace("c", "k").replace("kh", "ch")
+    s = re.sub(r"(.)\1+", r"\1", s)            # διπλά γράμματα -> ένα
+    return s
+
+def toks(s, stop, minlen):
+    out = set()
+    for w in re.findall(r"[a-z]+", tr(s)):
+        if len(w) >= minlen and not any(w.startswith(x) for x in stop):
+            out.add(w[:5])
+    return out
+
+def nums(s):
+    return set(re.findall(r"(?<![\d])(\d{1,4})(?![\d]|ο|η|ος)", str(s or "")))
+
+def name_ok(excel_name, google_name):
+    """Κάποια λέξη του ονόματος (όχι κοινό μικρό όνομα/γενική λέξη) υπάρχει στο όνομα του Google,
+    και σε λατινικά/κολλημένη (ΒΛΑΜΗΣ -> ElectroVlamis)."""
+    g = "".join(re.findall(r"[a-z]+", tr(google_name)))
+    mine = toks(excel_name, _NAME_STOP + _FIRST_NAMES, 4)
+    return any(t in g for t in mine)
+
+def street_ok(excel_addr, google_addr, need_number=True):
+    if re.search(r"χλμ|χιλ", str(excel_addr), re.I):
+        return False          # «28ο χλμ …»: ο δρόμος μόνος του δεν λέει πού ακριβώς
+    st = toks(excel_addr, _STREET_STOP, 4)
+    if not st or not (st & toks(google_addr, _STREET_STOP, 4)):
+        return False
+    n = nums(excel_addr)
+    return (not n) or bool(n & nums(google_addr)) if need_number else True
 
 cache = {}
 def search(q, region):
@@ -84,7 +134,7 @@ def main(xlsx, outdir):
         found = None
         manual = coords(g("Χάρτης Google"))
         if manual:
-            found = (manual, "Χειροκίνητο", "Από τη στήλη «Χάρτης Google»")
+            found = (manual, "Χειροκίνητο", "Από τη στήλη «Χάρτης Google»", "OK")
         else:
             ck = (city, nomos, country)
             if ck not in centers:
@@ -93,26 +143,46 @@ def main(xlsx, outdir):
             center = centers[ck]
             big = norm(nomos) == norm("Αττική") or norm(city) in map(norm, ["Αθήνα", "Θεσσαλονίκη", "Πειραιάς", "Πάτρα", "Ηράκλειο"])
             limit = 6 if big else 15
-            tries = [("Επιχείρηση", q(name, addr, f"{tk} {city}", nomos, country)), ("Επιχείρηση", q(name, city, nomos))]
-            if addr:
-                tries.append(("Διεύθυνση", q(addr, f"{tk} {city}", nomos, country)))
-            for kind, text in tries:
+            def near(p):
+                loc = (p["location"]["latitude"], p["location"]["longitude"])
+                fa = norm(p.get("formattedAddress")).replace(" ", "")
+                return loc, (center and km(loc, center) <= limit) or (tk and tk.replace(" ", "") in fa)
+
+            by_name = by_street = None
+            for text in (q(name, addr, f"{tk} {city}", nomos, country), q(name, city, nomos)):
                 for p in search(text, region):
-                    loc = (p["location"]["latitude"], p["location"]["longitude"])
-                    fa = norm(p.get("formattedAddress")).replace(" ", "")
-                    if (center and km(loc, center) <= limit) or (tk and tk.replace(" ", "") in fa):
-                        found = (loc, kind, p.get("formattedAddress", "")); break
+                    loc, ok_near = near(p)
+                    if not ok_near:
+                        continue
+                    gname, gaddr = p.get("displayName", {}).get("text", ""), p.get("formattedAddress", "")
+                    n_ok, s_ok = name_ok(name, gname), addr and street_ok(addr, gaddr)
+                    if n_ok and (s_ok or not addr):
+                        found = (loc, "Επιχείρηση", f"{gname} — {gaddr}", "OK"); break
+                    if n_ok and not by_name:
+                        by_name = (loc, "Επιχείρηση", f"{gname} — {gaddr}", "OK")
+                    if s_ok and not by_street:
+                        by_street = (loc, "Διεύθυνση", gaddr, "OK")
                 if found:
                     break
+            addr_guess = None
+            if not found and addr:
+                for p in search(q(addr, f"{tk} {city}", nomos, country), region):
+                    loc, ok_near = near(p)
+                    if not ok_near:
+                        continue
+                    if street_ok(addr, p.get("formattedAddress", "")):
+                        found = (loc, "Διεύθυνση", p.get("formattedAddress", ""), "OK"); break
+                    addr_guess = addr_guess or (loc, "Διεύθυνση (περίπου)", p.get("formattedAddress", ""), "ΕΛΕΓΞΤΕ")
+            found = found or by_name or by_street or addr_guess
             if not found and center:
-                found = (center, "Κέντρο πόλης", f"Κέντρο: {city}")
+                found = (center, "Κέντρο πόλης", f"Κέντρο: {city}", "ΕΛΕΓΞΤΕ")
 
-        check = "OK" if found and found[1] in ("Επιχείρηση", "Χειροκίνητο") else "ΕΛΕΓΞΤΕ"
+        check = found[3] if found else "ΕΛΕΓΞΤΕ"
         n_check += check != "OK"
         vals = [found[0][0], found[0][1], found[1], found[2], check] if found else [None, None, "Δεν βρέθηκε", "", check]
         for h, v in zip(["Lat", "Lng", "Βρέθηκε ως", "Διεύθυνση Google", "Έλεγχος"], vals):
             ws.cell(ri, col[h] + 1, v)
-        print(f"{check:8} {vals[2]:13} {name[:45]:45} {city}")
+        print(f"{check:8} {vals[2]:20} {name[:40]:40} {city:16} -> {vals[3]}")
 
         if not found or norm(g("Ενεργός") or "Ναι") == norm("Όχι"):
             continue
@@ -151,6 +221,12 @@ def main(xlsx, outdir):
     json.dump(cache, open(cpath, "w", encoding="utf-8"), ensure_ascii=False)
     out_json = os.path.join(outdir, "yootheme-partners-map.json")
     json.dump(element, open(out_json, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    layout = {"type": "layout", "name": "Χάρτης συνεργατών", "children": [
+        {"type": "section", "props": {}, "children": [
+            {"type": "row", "props": {}, "children": [
+                {"type": "column", "props": {}, "children": [element]}]}]}]}
+    json.dump(layout, open(os.path.join(outdir, "yootheme-partners-layout.json"), "w", encoding="utf-8"),
+              ensure_ascii=False, indent=1)
     out_x = os.path.join(outdir, "synergates-geocoded.xlsx")
     wb.save(out_x)
     print(f"\n{len(items)} pins -> {out_json}\n{n_check} για έλεγχο -> {out_x}")
