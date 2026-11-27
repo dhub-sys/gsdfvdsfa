@@ -208,13 +208,16 @@ TEXTS = {
            "noneHint": "Κανένας συνεργάτης με αυτό το όνομα — πατήστε «Αναζήτηση» για τους πλησιέστερους.",
            "searching": "Αναζήτηση…", "nearestTo": "Πλησιέστεροι συνεργάτες σε: %s",
            "notFound": "Δεν βρέθηκε η τοποθεσία «%s».", "locating": "Εντοπισμός θέσης…",
-           "noGeo": "Δεν ήταν δυνατός ο εντοπισμός της θέσης σας.", "yourLocation": "τη θέση σας"},
+           "noGeo": "Δεν ήταν δυνατός ο εντοπισμός της θέσης σας.", "yourLocation": "τη θέση σας",
+           "twoFingers": "Χρησιμοποιήστε δύο δάχτυλα για να μετακινήσετε τον χάρτη", "mapTab": "Χάρτης",
+           "listTab": "Λίστα"},
     "en": {"placeholder": "City, area, postcode or name…", "search": "Search", "near": "Near me",
            "partners": "partners", "partner": "partner", "directions": "Directions",
            "noneHint": "No partner matches — press “Search” to see the nearest ones.",
            "searching": "Searching…", "nearestTo": "Nearest partners to: %s",
            "notFound": "Location “%s” not found.", "locating": "Locating…",
-           "noGeo": "Your location could not be determined.", "yourLocation": "your location"},
+           "noGeo": "Your location could not be determined.", "yourLocation": "your location",
+           "twoFingers": "Use two fingers to move the map", "mapTab": "Map", "listTab": "List"},
 }
 
 def zip_of(p):

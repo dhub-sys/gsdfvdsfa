@@ -6,8 +6,15 @@
     <button class="uk-button uk-button-default pmap-near" type="button"></button>
   </form>
   <div class="pmap-status uk-text-meta" aria-live="polite"></div>
+  <div class="pmap-tabs" role="tablist">
+    <button type="button" class="pmap-tab is-on" data-view="map" role="tab" aria-selected="true"></button>
+    <button type="button" class="pmap-tab" data-view="list" role="tab" aria-selected="false"></button>
+  </div>
   <div class="pmap-body">
-    <div class="pmap-map"></div>
+    <div class="pmap-mapwrap">
+      <div class="pmap-map"></div>
+      <div class="pmap-hint" aria-hidden="true"></div>
+    </div>
     <ul class="pmap-list uk-list uk-list-divider"></ul>
   </div>
 </div>
@@ -18,8 +25,14 @@
 .pmap-search .uk-button{white-space:nowrap}
 .pmap-status{min-height:1.5em;margin-bottom:8px}
 .pmap-body{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
+.pmap-mapwrap{position:relative}
 .pmap-map{height:var(--pmap-h);border-radius:4px;z-index:0}
-.pmap-list{max-height:var(--pmap-h);overflow-y:auto;margin:0;padding:0}
+.pmap-hint{position:absolute;inset:0;z-index:500;display:flex;align-items:center;justify-content:center;padding:24px;
+  text-align:center;color:#fff;font-size:17px;font-weight:600;line-height:1.4;background:rgba(0,0,0,.5);border-radius:4px;
+  opacity:0;pointer-events:none;transition:opacity .25s}
+.pmap-hint.is-on{opacity:1}
+.pmap-tabs{display:none}
+.pmap-list{max-height:var(--pmap-h);overflow-y:auto;margin:0;padding:0;list-style:none}
 .pmap-list>li{cursor:pointer;padding:8px 10px;margin:0!important;border-radius:4px}
 .pmap-list>li:hover,.pmap-list>li.pmap-active{background:rgba(0,0,0,.05)}
 .pmap-name{font-weight:600}
@@ -33,8 +46,22 @@
 .pmap-pin svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
 .pmap-here{background:none;border:0}
 .pmap-here span{display:block;width:16px;height:16px;border-radius:50%;background:#e44;border:3px solid #fff;box-shadow:0 0 0 2px #e44}
-@media (max-width:959px){.pmap-body{grid-template-columns:1fr}.pmap-map{height:min(var(--pmap-h),440px)}.pmap-list{max-height:380px}}
-@media (max-width:639px){.pmap-search{flex-wrap:wrap}.pmap-search .pmap-q{flex-basis:100%}.pmap-search .uk-button{flex:1}}
+@media (max-width:959px){
+  .pmap-tabs{display:flex;margin-bottom:8px;border:1px solid var(--pmap-accent);border-radius:6px;overflow:hidden}
+  .pmap-tab{flex:1;padding:10px 8px;border:0;background:transparent;color:var(--pmap-accent);font:inherit;font-weight:600;cursor:pointer}
+  .pmap-tab.is-on{background:var(--pmap-accent);color:#fff}
+  .pmap-body{display:block}
+  .pmap-map{height:min(var(--pmap-h),70vh);min-height:320px}
+  .pmap.is-list .pmap-mapwrap{display:none}
+  .pmap:not(.is-list) .pmap-list{display:none}
+  .pmap-list{max-height:none;overflow:visible}
+  .pmap-list>li{padding:12px 10px}
+}
+@media (max-width:639px){
+  .pmap-search{flex-wrap:wrap}.pmap-search .pmap-q{flex-basis:100%;font-size:16px;height:44px}
+  .pmap-search .uk-button{flex:1;min-height:44px}
+  .pmap-pop{min-width:0}
+}
 </style>
 <script>
 (function () {
@@ -50,6 +77,16 @@
   var inQ = $(".pmap-q"), btnGo = $(".pmap-go"), btnNear = $(".pmap-near"), status = $(".pmap-status"), list = $(".pmap-list");
   inQ.placeholder = T.placeholder; inQ.setAttribute("aria-label", T.placeholder);
   btnGo.textContent = T.search; btnNear.textContent = T.near;
+  var tabs = root.querySelectorAll(".pmap-tab"), hint = $(".pmap-hint");
+  hint.textContent = T.twoFingers;
+  var mobileLayout = window.matchMedia("(max-width: 959px)");
+  function setView(v) {
+    root.classList.toggle("is-list", v === "list");
+    Array.prototype.forEach.call(tabs, function (b) { var on = b.dataset.view === v; b.classList.toggle("is-on", on); b.setAttribute("aria-selected", on); });
+    if (v === "map" && map) setTimeout(function () { map.invalidateSize(); }, 0);
+  }
+  Array.prototype.forEach.call(tabs, function (b) { b.addEventListener("click", function () { setView(b.dataset.view); }); });
+  function setCounts(n) { tabs[0].textContent = T.mapTab; tabs[1].textContent = T.listTab + " (" + n + ")"; }
 
   // ---- κείμενο: χωρίς τόνους, ελληνικά -> λατινικά για να ταιριάζει "peristeri" με "Περιστέρι"
   var GR = [["ου","ou"],["μπ","b"],["ντ","d"],["γκ","g"],["γγ","g"],["αι","e"],["ει","i"],["οι","i"],["υι","i"],["ευ","ev"],["αυ","av"],
@@ -91,8 +128,20 @@
 
   function init() {
     if (!window.L) { status.textContent = "Map library failed to load."; return; }
-    map = L.map($(".pmap-map"), { scrollWheelZoom: false }).setView([38.4, 23.9], 6);
+    map = L.map($(".pmap-map"), { scrollWheelZoom: false, tap: false }).setView([38.4, 23.9], 6);
     map.on("focus click", function () { map.scrollWheelZoom.enable(); });
+    // Κινητά/tablet: ένα δάχτυλο = κύλιση σελίδας, δύο δάχτυλα = μετακίνηση/zoom χάρτη
+    if (L.Browser.touch && window.matchMedia("(pointer: coarse)").matches) {
+      map.dragging.disable();
+      var el = $(".pmap-map"), hideT;
+      el.addEventListener("touchmove", function (e) {
+        if (e.touches.length === 1) {
+          hint.classList.add("is-on");
+          clearTimeout(hideT); hideT = setTimeout(function () { hint.classList.remove("is-on"); }, 1200);
+        } else { hint.classList.remove("is-on"); }
+      }, { passive: true });
+      el.addEventListener("touchend", function () { clearTimeout(hideT); hideT = setTimeout(function () { hint.classList.remove("is-on"); }, 600); }, { passive: true });
+    }
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(map);
@@ -105,7 +154,8 @@
       html: '<svg width="26" height="36" viewBox="0 0 26 36"><path d="M13 0C5.8 0 0 5.8 0 13c0 9.7 13 23 13 23s13-13.3 13-23C26 5.8 20.2 0 13 0z" fill="' + accent + '"/><circle cx="13" cy="13" r="5" fill="#fff"/></svg>'
     });
     DATA.forEach(function (p) {
-      var m = L.marker([p.lat, p.lng], { icon: icon, title: L_(p, "n") }).bindPopup(popup(p), { maxWidth: 300 });
+      var m = L.marker([p.lat, p.lng], { icon: icon, title: L_(p, "n") })
+        .bindPopup(popup(p), { maxWidth: Math.min(300, window.innerWidth - 80), autoPanPaddingTopLeft: [56, 20], autoPanPaddingBottomRight: [20, 20] });
       m.on("popupopen", function () { highlight(p.i); });
       markers[p.i] = m;
     });
@@ -146,6 +196,7 @@
 
   function show(items, opt) {
     opt = opt || {};
+    setCounts(items.length);
     items = items.slice().sort(function (a, b) { return (a._d != null && b._d != null) ? a._d - b._d : alpha(a, b); });
     cluster.clearLayers();
     items.forEach(function (p) { cluster.addLayer(markers[p.i]); });
@@ -237,6 +288,7 @@
     var li = e.target.closest("li");
     if (!li) return;
     var m = markers[+li.dataset.i];
+    if (mobileLayout.matches) { setView("map"); }
     cluster.zoomToShowLayer ? cluster.zoomToShowLayer(m, function () { m.openPopup(); }) : (map.setView(m.getLatLng(), 15), m.openPopup());
   });
 })();
