@@ -1,3 +1,4 @@
 # Δεδομένα συνεργατών — όχι σε public repo
 *.xlsx
 out/
+__pycache__/
