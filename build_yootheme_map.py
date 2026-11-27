@@ -10,8 +10,8 @@
 Αν η στήλη «Χάρτης Google» έχει "lat,lng", χρησιμοποιείται αυτούσια (χειροκίνητη διόρθωση).
 
 Έξοδος:
-  out/yootheme-partners-map.json    -> YOOtheme Builder: Library → My Elements → Upload
-  out/yootheme-partners-layout.json -> YOOtheme Builder: Library → My Layouts → Upload (εναλλακτικά)
+  out/yootheme-partners-layout-el.json -> YOOtheme Builder: Library → My Layouts → Upload (ελληνικά)
+  out/yootheme-partners-layout-en.json -> το ίδιο, στα αγγλικά (στήλες (EN) του Excel ή μεταγραφή ΕΛΟΤ)
   out/synergates-geocoded.xlsx     -> το Excel με Lat/Lng και στήλη «Έλεγχος» (ΕΛΕΓΞΤΕ = προσεγγιστικό)
 """
 import html, json, math, os, re, sys, time, unicodedata, urllib.request, urllib.error
@@ -79,6 +79,150 @@ def street_ok(excel_addr, google_addr, need_number=True):
     n = nums(excel_addr)
     return (not n) or bool(n & nums(google_addr)) if need_number else True
 
+# --- Αγγλικά ---------------------------------------------------------------------------
+NOMOS_EN = {
+    "Αττική": "Attica", "Δωδεκάνησα": "Dodecanese", "Ηλεία": "Elis", "Κυκλάδες": "Cyclades", "Βοιωτία": "Boeotia",
+    "Εύβοια": "Euboea", "Αιτωλοακαρνανία": "Aetolia-Acarnania", "Ηράκλειο": "Heraklion", "Λέσβος": "Lesbos",
+    "Μαγνησία": "Magnesia", "Αρκαδία": "Arcadia", "Θεσσαλονίκη": "Thessaloniki", "Ιωάννινα": "Ioannina",
+    "Καρδίτσα": "Karditsa", "Κοζάνη": "Kozani", "Λασίθι": "Lasithi", "Μεσσηνία": "Messinia", "Σάμος": "Samos",
+    "Τρίκαλα": "Trikala", "Φωκίδα": "Phocis", "Χανιά": "Chania", "Άρτα": "Arta", "Αχαΐα": "Achaea",
+    "Δράμα": "Drama", "Θεσπρωτία": "Thesprotia", "Καβάλα": "Kavala", "Κορινθία": "Corinthia",
+    "Λακωνία": "Laconia", "Πρέβεζα": "Preveza", "Ρέθυμνο": "Rethymno", "Φθιώτιδα": "Phthiotis", "Χίος": "Chios",
+    "Λάρισα": "Larissa", "Πιερία": "Pieria", "Ημαθία": "Imathia", "Πέλλα": "Pella", "Σέρρες": "Serres",
+    "Κιλκίς": "Kilkis", "Χαλκιδική": "Chalkidiki", "Έβρος": "Evros", "Ξάνθη": "Xanthi", "Ροδόπη": "Rhodope",
+    "Φλώρινα": "Florina", "Καστοριά": "Kastoria", "Γρεβενά": "Grevena", "Κέρκυρα": "Corfu", "Λευκάδα": "Lefkada",
+    "Κεφαλληνία": "Kefalonia", "Ζάκυνθος": "Zakynthos", "Αργολίδα": "Argolis", "Ευρυτανία": "Evrytania",
+}
+CITY_EN = {"Ηράκλειο": "Heraklion", "Ρέθυμνο": "Rethymno", "Μυτιληνιοί": "Mytilinioi", "Χαλκίδα": "Chalkida",
+           "Αιγάλεω": "Aigaleo", "Ελευσίνα": "Elefsina", "Χαϊδάρι": "Chaidari", "Σαλαμίνα": "Salamina",
+           "Αλμυρός": "Almyros", "Καλαμπάκα": "Kalambaka", "Θήβα": "Thiva", "Κόρινθος": "Korinthos"}
+COUNTRY_EN = {"Ελλάδα": "Greece", "Αλβανία": "Albania", "Κύπρος": "Cyprus"}
+_ELOT = [("ΑΥ", "AV"), ("ΕΥ", "EV"), ("ΟΥ", "OU"), ("ΜΠ", "MP"), ("ΝΤ", "NT"), ("ΓΚ", "GK"), ("ΓΓ", "NG"),
+         ("ΓΧ", "NCH"), ("ΓΞ", "NX"), ("ΑΙ", "AI"), ("ΕΙ", "EI"), ("ΟΙ", "OI"), ("ΥΙ", "YI"),
+         ("Α", "A"), ("Β", "V"), ("Γ", "G"), ("Δ", "D"), ("Ε", "E"), ("Ζ", "Z"), ("Η", "I"), ("Θ", "TH"),
+         ("Ι", "I"), ("Κ", "K"), ("Λ", "L"), ("Μ", "M"), ("Ν", "N"), ("Ξ", "X"), ("Ο", "O"), ("Π", "P"),
+         ("Ρ", "R"), ("Σ", "S"), ("Τ", "T"), ("Υ", "Y"), ("Φ", "F"), ("Χ", "CH"), ("Ψ", "PS"), ("Ω", "O")]
+_ABBR_EN = [(r"\bΛεωφ(όρος|\.)?", "Leof."), (r"\bχλμ\.?", "km"), (r"\bΘέση\b", "Location"), (r"\bΟδός\b", "Odos"),
+            (r"(\d+)(ο|η|ος)\b", r"\1")]
+
+_COMPANY_EN = [(r"(\bΚΑΙ|&)\s*ΣΙΑ\b", "& CO"), (r"\b(ΑΝΩΝΥΜΗ\s+ΕΤΑΙΡΕΙΑ|Α\.?\s?Ε\.?)$", "S.A."), (r"\bΑΦΟΙ\b", "BROS"),
+               (r"\bΥΙΟΙ\b", "SONS"), (r"\bΚΑΙ\b", "&"), (r"\bΟ\s?Ε\b\.?", "O.E."), (r"\bΕ\s?Ε\b\.?", "E.E."),
+               (r"\bΙ\s?Κ\s?Ε\b\.?", "I.K.E."), (r"\bΕΠΕ\b", "E.P.E."), (r"\bΜΟΝΟΠΡΟΣΩΠΗ\b", "")]
+
+def company_en(name):
+    n = str(name)
+    for pat, rep in _COMPANY_EN:
+        n = re.sub(pat, rep, n)
+    return re.sub(r"\s+", " ", greeklish(n)).strip()
+
+def greeklish(text, title_case=True):
+    """ΕΛΟΤ 743: Πατησίων 270 -> Patision 270 (λατινικά μένουν ως έχουν)."""
+    if not text:
+        return ""
+    t = str(text)
+    for pat, rep in _ABBR_EN:
+        t = re.sub(pat, rep, t, flags=re.I)
+    def word(m):
+        w = m.group(0)
+        if not re.search("[Α-Ωα-ωΆ-Ώά-ώ]", w):
+            return w
+        up = norm(w)
+        out = up
+        for a, b in _ELOT:
+            out = out.replace(a, b)
+        if title_case and not w.isupper():
+            return out.capitalize()
+        return out if w.isupper() else out.capitalize()
+    return re.sub(r"[^\W\d_]+", word, t)
+
+city_en_cache = {}
+def city_en(city, nomos, country):
+    key = (city, nomos, country)
+    if city in CITY_EN:
+        return CITY_EN[city]
+    if key not in city_en_cache:
+        name = ""
+        if city:
+            region = "al" if norm(country) == norm("Αλβανία") else "gr"
+            body = q(city, nomos, country)
+            try:
+                res = search_lang(body, region, "en")
+                cand = res[0].get("displayName", {}).get("text", "") if res else ""
+                # δεχόμαστε μόνο αν είναι λατινικά και μοιάζει με τη μεταγραφή
+                if cand and not re.search("[Α-Ωα-ω]", cand) and tr(cand)[:3] in tr(city) + tr(greeklish(city)):
+                    name = cand
+            except SystemExit:
+                pass
+        city_en_cache[key] = name or greeklish(city)
+    return city_en_cache[key]
+
+def search_lang(text, region, lang):
+    k = f"{lang}|{text}"
+    if k in cache:
+        return cache[k]
+    body = json.dumps({"textQuery": text, "languageCode": lang, "regionCode": region, "maxResultCount": 1}).encode()
+    req = urllib.request.Request(URL, data=body, headers={
+        "Content-Type": "application/json", "X-Goog-Api-Key": KEY, "X-Goog-FieldMask": FIELDS})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            res = json.load(r).get("places", [])
+    except urllib.error.HTTPError:
+        res = []
+    cache[k] = res
+    return res
+
+# --- YOOtheme ---------------------------------------------------------------------------
+def make_item(p, lang):
+    e = lambda s: html.escape(str(s))
+    en = lang == "en"
+    name = (p["name_en"] or company_en(p["name"])) if en else p["name"]
+    city = (p["city_en"] or city_en(p["city"], p["nomos"], p["country"])) if en else p["city"]
+    nomos = NOMOS_EN.get(p["nomos"], greeklish(p["nomos"])) if en else p["nomos"]
+    addr = (p["addr_en"] or greeklish(p["addr"])) if en else p["addr"]
+    note = (p["note_en"] or "") if en else p["note"]
+    tels = [t.strip() for t in re.split(r"[,;/]", p["phone"]) if t.strip()]
+    lines = [e(", ".join(x for x in [addr, f"{p['zip']} {city}".strip()] if x))]
+    if tels:
+        lines.append(", ".join(f'<a href="tel:{re.sub(r"[^0-9+]", "", t)}">{e(t)}</a>' for t in tels))
+    if p["email"]:
+        lines.append(f'<a href="mailto:{e(p["email"])}">{e(p["email"])}</a>')
+    if p["web"]:
+        href = p["web"] if p["web"].startswith("http") else "https://" + p["web"]
+        lines.append(f'<a href="{e(href)}" target="_blank" rel="noopener">{e(p["web"])}</a>')
+    if note:
+        lines.append(f"<em>{e(note)}</em>")
+    meta = city if city == nomos or not nomos else f"{city}, {nomos}"
+    return {"type": "map_item", "props": {
+        "location": f"{p['lat']:.6f},{p['lng']:.6f}",
+        "title": name,
+        "meta": meta,
+        "content": "<br>".join(lines),
+        "link": f"https://www.google.com/maps/dir/?api=1&destination={p['lat']:.6f},{p['lng']:.6f}",
+    }}
+
+def write_layout(lang, items, outdir):
+    en = lang == "en"
+    title = "Partners map" if en else "Χάρτης συνεργατών"
+    element = {"name": title, "type": "map", "children": items, "props": {
+        "clustering": True, "content_margin": "small", "content_style": "text-meta", "controls": True,
+        "dragging": True, "height": "600", "link_size": "small", "link_style": "primary",
+        "link_text": "Directions" if en else "Οδηγίες", "link_target": True,
+        "margin_bottom": "default", "margin_top": "default", "max_zoom": "18", "meta_align": "above-title",
+        "meta_color": "primary", "meta_element": "div", "meta_style": "h6", "min_zoom": "5", "poi": False,
+        "popup_max_width": "300", "show_content": True, "show_image": False, "show_link": True,
+        "show_meta": True, "show_title": True, "title_element": "h3", "title_hover_style": "reset",
+        "title_margin": "remove", "title_style": "h5", "type": "roadmap", "zoom": "6", "zooming": True}}
+    layout = {"type": "layout", "children": [
+        {"type": "section", "props": {"image_position": "center-center", "style": "default",
+                                      "title_breakpoint": "xl", "title_position": "top-left",
+                                      "title_rotation": "left", "vertical_align": "middle", "width": "default"},
+         "children": [{"type": "row", "children": [
+             {"type": "column", "props": {"image_position": "center-center", "position_sticky_breakpoint": "m"},
+              "children": [element]}]}]}],
+        "version": "5.0.56", "modified": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "name": title}
+    path = os.path.join(outdir, f"yootheme-partners-layout-{lang}.json")
+    json.dump(layout, open(path, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+
 cache = {}
 def search(q, region):
     if q in cache:
@@ -121,7 +265,7 @@ def main(xlsx, outdir):
         if h not in col:
             ws.cell(1, len(hdr) + 1, h); hdr.append(h); col[h] = len(hdr) - 1
 
-    centers, items, n_check = {}, [], 0
+    centers, partners, n_check = {}, [], 0
     for ri, row in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
         g = lambda h: row[col[h]] if h in col and col[h] < len(row) and row[col[h]] is not None else ""
         name = str(g("Επωνυμία")).strip()
@@ -186,63 +330,20 @@ def main(xlsx, outdir):
 
         if not found or norm(g("Ενεργός") or "Ναι") == norm("Όχι"):
             continue
-        lat, lng = found[0]
-        e = lambda s: html.escape(str(s))
-        tels = [t.strip() for t in re.split(r"[,;/]", str(g("Τηλέφωνο"))) if t.strip()]
-        lines = [e(", ".join(x for x in [str(addr), f"{tk} {city}".strip()] if x))]
-        if tels:
-            lines.append(", ".join(f'<a href="tel:{re.sub(r"[^0-9+]", "", t)}">{e(t)}</a>' for t in tels))
-        if g("Email"):
-            lines.append(f'<a href="mailto:{e(g("Email"))}">{e(g("Email"))}</a>')
-        if g("Ιστότοπος"):
-            w = str(g("Ιστότοπος")); href = w if w.startswith("http") else "https://" + w
-            lines.append(f'<a href="{e(href)}" target="_blank" rel="noopener">{e(w)}</a>')
-        if g("Σημείωση"):
-            lines.append(f"<em>{e(g('Σημείωση'))}</em>")
-        if norm(g("Εξουσιοδοτημένο Service")) == norm("Ναι"):
-            lines.append("✔ Εξουσιοδοτημένο service")
-        items.append({"type": "map_item", "props": {
-            "location": f"{lat:.6f},{lng:.6f}",
-            "title": name,
-            "meta": f"{city}, {nomos}".strip(", "),
-            "content": "<br>".join(lines),
-            "link": f"https://www.google.com/maps/dir/?api=1&destination={lat:.6f},{lng:.6f}",
-        }})
+        partners.append({
+            "lat": found[0][0], "lng": found[0][1], "name": name, "nomos": str(nomos), "city": str(city),
+            "addr": str(addr), "zip": tk, "country": str(country), "phone": str(g("Τηλέφωνο")),
+            "email": str(g("Email")), "web": str(g("Ιστότοπος")), "note": str(g("Σημείωση")),
+            "name_en": str(g("Επωνυμία (EN)")), "city_en": str(g("Περιοχή (EN)")),
+            "addr_en": str(g("Διεύθυνση (EN)")), "note_en": str(g("Σημείωση (EN)")),
+        })
 
-    # Μορφή όπως το export του YOOtheme Pro 5 (Library → My Layouts → Upload)
-    element = {
-        "name": "Χάρτης συνεργατών",
-        "type": "map",
-        "children": items,
-        "props": {
-            "clustering": True, "content_margin": "small", "content_style": "text-meta", "controls": True,
-            "dragging": True, "height": "600", "link_size": "small", "link_style": "primary",
-            "link_text": "Οδηγίες", "link_target": True, "margin_bottom": "default", "margin_top": "default",
-            "max_zoom": "18", "meta_align": "above-title", "meta_color": "primary", "meta_element": "div",
-            "meta_style": "h6", "min_zoom": "5", "poi": False, "popup_max_width": "300",
-            "show_content": True, "show_image": False, "show_link": True, "show_meta": True, "show_title": True,
-            "title_element": "h3", "title_hover_style": "reset", "title_margin": "remove", "title_style": "h5",
-            "type": "roadmap", "zoom": "6", "zooming": True,
-        },
-    }
+    for lang in ("el", "en"):
+        write_layout(lang, [make_item(p, lang) for p in partners], outdir)
     json.dump(cache, open(cpath, "w", encoding="utf-8"), ensure_ascii=False)
-    out_json = os.path.join(outdir, "yootheme-partners-map.json")
-    json.dump(dict(element, version="5.0.56"), open(out_json, "w", encoding="utf-8"), ensure_ascii=False)
-    layout = {"type": "layout", "children": [
-        {"type": "section", "props": {"image_position": "center-center", "style": "default", "title_breakpoint": "xl",
-                                      "title_position": "top-left", "title_rotation": "left",
-                                      "vertical_align": "middle", "width": "default"},
-         "children": [{"type": "row", "children": [
-             {"type": "column", "props": {"image_position": "center-center", "position_sticky_breakpoint": "m"},
-              "children": [element]}]}]}],
-        "version": "5.0.56",
-        "modified": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()),
-        "name": "Χάρτης συνεργατών"}
-    json.dump(layout, open(os.path.join(outdir, "yootheme-partners-layout.json"), "w", encoding="utf-8"),
-              ensure_ascii=False, separators=(",", ":"))
     out_x = os.path.join(outdir, "synergates-geocoded.xlsx")
     wb.save(out_x)
-    print(f"\n{len(items)} pins -> {out_json}\n{n_check} για έλεγχο -> {out_x}")
+    print(f"\n{len(partners)} pins -> {outdir}/yootheme-partners-layout-el.json / -en.json\n{n_check} για έλεγχο -> {out_x}")
 
 if __name__ == "__main__":
     main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "out")
