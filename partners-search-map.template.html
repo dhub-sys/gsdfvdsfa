@@ -1,0 +1,226 @@
+<!-- Χάρτης συνεργατών με αναζήτηση (Leaflet / OpenStreetMap) — για το στοιχείο HTML του YOOtheme Builder -->
+<div class="pmap" data-pmap>
+  <form class="pmap-search" role="search" autocomplete="off">
+    <input class="uk-input pmap-q" type="search" aria-label="">
+    <button class="uk-button uk-button-primary pmap-go" type="submit"></button>
+    <button class="uk-button uk-button-default pmap-near" type="button"></button>
+  </form>
+  <div class="pmap-status uk-text-meta" aria-live="polite"></div>
+  <div class="pmap-body">
+    <div class="pmap-map"></div>
+    <ul class="pmap-list uk-list uk-list-divider"></ul>
+  </div>
+</div>
+<style>
+.pmap{--pmap-h:600px;--pmap-accent:#1e87f0}
+.pmap-search{display:flex;gap:8px;margin-bottom:8px}
+.pmap-search .pmap-q{flex:1;min-width:0}
+.pmap-search .uk-button{white-space:nowrap}
+.pmap-status{min-height:1.5em;margin-bottom:8px}
+.pmap-body{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px}
+.pmap-map{height:var(--pmap-h);border-radius:4px;z-index:0}
+.pmap-list{max-height:var(--pmap-h);overflow-y:auto;margin:0;padding:0}
+.pmap-list>li{cursor:pointer;padding:8px 10px;margin:0!important;border-radius:4px}
+.pmap-list>li:hover,.pmap-list>li.pmap-active{background:rgba(0,0,0,.05)}
+.pmap-name{font-weight:600}
+.pmap-sub{font-size:.875em;opacity:.75}
+.pmap-km{float:right;font-size:.8em;opacity:.7;margin-left:6px}
+.pmap-pop{font-size:14px;line-height:1.5;min-width:200px}
+.pmap-pop .pmap-meta{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--pmap-accent);font-weight:600}
+.pmap-pop .pmap-title{font-weight:700;font-size:15px;margin:2px 0 4px}
+.pmap-pop .pmap-dir{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:3px;background:var(--pmap-accent);color:#fff!important;text-decoration:none}
+.pmap-pin{background:none;border:0}
+.pmap-pin svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.pmap-here{background:none;border:0}
+.pmap-here span{display:block;width:16px;height:16px;border-radius:50%;background:#e44;border:3px solid #fff;box-shadow:0 0 0 2px #e44}
+@media (max-width:959px){.pmap-body{grid-template-columns:1fr}.pmap-map{height:min(var(--pmap-h),440px)}.pmap-list{max-height:380px}}
+@media (max-width:639px){.pmap-search{flex-wrap:wrap}.pmap-search .pmap-q{flex-basis:100%}.pmap-search .uk-button{flex:1}}
+</style>
+<script>
+(function () {
+  "use strict";
+  var CFG = /*__CONFIG__*/{};
+  var T = CFG.t, DATA = CFG.partners, EN = CFG.lang === "en";
+  var root = document.currentScript ? document.currentScript.previousElementSibling.previousElementSibling : null;
+  if (!root || !root.hasAttribute("data-pmap")) root = document.querySelector("[data-pmap]:not([data-pmap-init])");
+  if (!root) return;
+  root.setAttribute("data-pmap-init", "1");
+
+  var $ = function (s) { return root.querySelector(s); };
+  var inQ = $(".pmap-q"), btnGo = $(".pmap-go"), btnNear = $(".pmap-near"), status = $(".pmap-status"), list = $(".pmap-list");
+  inQ.placeholder = T.placeholder; inQ.setAttribute("aria-label", T.placeholder);
+  btnGo.textContent = T.search; btnNear.textContent = T.near;
+
+  // ---- κείμενο: χωρίς τόνους, ελληνικά -> λατινικά για να ταιριάζει "peristeri" με "Περιστέρι"
+  var GR = [["ου","ou"],["μπ","b"],["ντ","d"],["γκ","g"],["γγ","g"],["αι","e"],["ει","i"],["οι","i"],["υι","i"],["ευ","ev"],["αυ","av"],
+            ["θ","th"],["χ","ch"],["ψ","ps"],["ξ","x"],["α","a"],["β","v"],["γ","g"],["δ","d"],["ε","e"],["ζ","z"],["η","i"],
+            ["ι","i"],["κ","k"],["λ","l"],["μ","m"],["ν","n"],["ο","o"],["π","p"],["ρ","r"],["σ","s"],["ς","s"],["τ","t"],
+            ["υ","i"],["φ","f"],["ω","o"]];
+  function plain(s) { return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase(); }
+  function latin(s) {
+    s = plain(s);
+    GR.forEach(function (p) { s = s.split(p[0]).join(p[1]); });
+    return s.replace(/y/g, "i").replace(/ph/g, "f").replace(/w/g, "v").replace(/c(?!h)/g, "k").replace(/h(?=[aeiou])/g, "")
+            .replace(/([a-z])\1+/g, "$1").replace(/[^a-z0-9]+/g, " ").trim();
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function count(n) { return n + " " + (n === 1 ? T.partner : T.partners); }
+  function L_(p, k) { return (EN && p[k + "e"]) || p[k] || ""; }
+  function km(a, b) {
+    var R = 6371, r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r;
+    var h = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  DATA.forEach(function (p, i) {
+    p.i = i;
+    p.idx = " " + latin([p.n, p.ne, p.c, p.ce, p.r, p.re, p.a, p.ae].join(" ")) + " ";
+  });
+
+  // ---- φόρτωση Leaflet (αν δεν υπάρχει ήδη) από cdnjs
+  function css(href) { if (!document.querySelector('link[href="' + href + '"]')) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; document.head.appendChild(l); } }
+  function js(src, cb) { var s = document.createElement("script"); s.src = src; s.onload = cb; s.onerror = cb; document.head.appendChild(s); }
+  var CDN = CFG.cdn || "https://cdnjs.cloudflare.com/ajax/libs/";
+  css(CDN + "leaflet/1.9.4/leaflet.css");
+  css(CDN + "leaflet.markercluster/1.5.3/MarkerCluster.css");
+  css(CDN + "leaflet.markercluster/1.5.3/MarkerCluster.Default.css");
+  function withCluster() { if (window.L && L.markerClusterGroup) init(); else js(CDN + "leaflet.markercluster/1.5.3/leaflet.markercluster.js", init); }
+  if (window.L && L.map) withCluster(); else js(CDN + "leaflet/1.9.4/leaflet.js", withCluster);
+
+  var map, cluster, hereMarker, markers = [];
+
+  function init() {
+    if (!window.L) { status.textContent = "Map library failed to load."; return; }
+    map = L.map($(".pmap-map"), { scrollWheelZoom: false }).setView([38.4, 23.9], 6);
+    map.on("focus click", function () { map.scrollWheelZoom.enable(); });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+    }).addTo(map);
+    cluster = L.markerClusterGroup ? L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 45 }) : L.layerGroup();
+    map.addLayer(cluster);
+
+    var accent = getComputedStyle(root).getPropertyValue("--pmap-accent").trim() || "#1e87f0";
+    var icon = L.divIcon({
+      className: "pmap-pin", iconSize: [26, 36], iconAnchor: [13, 36], popupAnchor: [0, -32],
+      html: '<svg width="26" height="36" viewBox="0 0 26 36"><path d="M13 0C5.8 0 0 5.8 0 13c0 9.7 13 23 13 23s13-13.3 13-23C26 5.8 20.2 0 13 0z" fill="' + accent + '"/><circle cx="13" cy="13" r="5" fill="#fff"/></svg>'
+    });
+    DATA.forEach(function (p) {
+      var m = L.marker([p.lat, p.lng], { icon: icon, title: L_(p, "n") }).bindPopup(popup(p), { maxWidth: 300 });
+      m.on("popupopen", function () { highlight(p.i); });
+      markers[p.i] = m;
+    });
+    show(DATA, { fit: false });
+    status.textContent = count(DATA.length);
+  }
+
+  function popup(p) {
+    var tel = String(p.p || "").split(/[,;\/]/).map(function (t) { return t.trim(); }).filter(Boolean)
+      .map(function (t) { return '<a href="tel:' + t.replace(/[^\d+]/g, "") + '">' + esc(t) + "</a>"; }).join(", ");
+    var web = p.w ? (/^https?:/i.test(p.w) ? p.w : "https://" + p.w) : "";
+    var addr = [L_(p, "a"), [p.z, L_(p, "c")].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    var meta = L_(p, "c") === L_(p, "r") || !L_(p, "r") ? L_(p, "c") : L_(p, "c") + ", " + L_(p, "r");
+    return '<div class="pmap-pop"><div class="pmap-meta">' + esc(meta) + '</div><div class="pmap-title">' + esc(L_(p, "n")) + "</div>" +
+      esc(addr) + (tel ? "<br>" + tel : "") +
+      (p.e ? '<br><a href="mailto:' + esc(p.e) + '">' + esc(p.e) + "</a>" : "") +
+      (web ? '<br><a href="' + esc(web) + '" target="_blank" rel="noopener">' + esc(p.w) + "</a>" : "") +
+      '<br><a class="pmap-dir" href="https://www.google.com/maps/dir/?api=1&amp;destination=' + p.lat + "," + p.lng +
+      '" target="_blank" rel="noopener">' + esc(T.directions) + "</a></div>";
+  }
+
+  function highlight(i) {
+    Array.prototype.forEach.call(list.children, function (li) { li.classList.toggle("pmap-active", +li.dataset.i === i); });
+    var li = list.querySelector('[data-i="' + i + '"]');
+    if (li && li.scrollIntoView) li.scrollIntoView({ block: "nearest" });
+  }
+
+  function show(items, opt) {
+    opt = opt || {};
+    cluster.clearLayers();
+    items.forEach(function (p) { cluster.addLayer(markers[p.i]); });
+    list.innerHTML = items.map(function (p) {
+      return '<li data-i="' + p.i + '">' + (p._d != null ? '<span class="pmap-km">' + (p._d < 10 ? p._d.toFixed(1) : Math.round(p._d)) + " km</span>" : "") +
+        '<div class="pmap-name">' + esc(L_(p, "n")) + '</div><div class="pmap-sub">' +
+        esc([L_(p, "a"), L_(p, "c")].filter(Boolean).join(", ")) + "</div></li>";
+    }).join("");
+    if (opt.fit === false) return;
+    var pts = items.map(function (p) { return [p.lat, p.lng]; });
+    if (opt.extra) pts.push(opt.extra);
+    if (!pts.length) return;
+    if (pts.length === 1) map.setView(pts[0], 15);
+    else map.fitBounds(pts, { padding: [40, 40], maxZoom: 14 });
+  }
+
+  function reset() {
+    if (hereMarker) { map.removeLayer(hereMarker); hereMarker = null; }
+    DATA.forEach(function (p) { delete p._d; });
+  }
+
+  function match(q) {
+    var digits = q.replace(/\s+/g, "");
+    if (/^\d{3,5}$/.test(digits)) return DATA.filter(function (p) { return p.z && String(p.z).indexOf(digits) === 0; });
+    var toks = latin(q).split(" ").filter(Boolean);
+    if (!toks.length) return DATA.slice();
+    // πρώτα ολόκληρες λέξεις ("Περιστέρι" -> μόνο Περιστέρι, όχι "Περιστερίδης")
+    var exact = DATA.filter(function (p) { return toks.every(function (t) { return p.idx.indexOf(" " + t + " ") > -1; }); });
+    if (exact.length) return exact;
+    return DATA.filter(function (p) { return toks.every(function (t) { return p.idx.indexOf(" " + t) > -1 || (t.length > 3 && p.idx.indexOf(t) > -1); }); });
+  }
+
+  function nearest(pt, label) {
+    reset();
+    DATA.forEach(function (p) { p._d = km(pt, [p.lat, p.lng]); });
+    var near = DATA.slice().sort(function (a, b) { return a._d - b._d; }).slice(0, CFG.nearestCount || 5);
+    hereMarker = L.marker(pt, { icon: L.divIcon({ className: "pmap-here", html: "<span></span>", iconSize: [22, 22], iconAnchor: [11, 11] }), interactive: false }).addTo(map);
+    show(near, { extra: pt });
+    status.textContent = T.nearestTo.replace("%s", label);
+  }
+
+  var timer;
+  function live() {
+    if (!map) return;
+    var q = inQ.value.trim();
+    reset();
+    if (!q) { show(DATA, { fit: false }); map.setView([38.4, 23.9], 6); status.textContent = count(DATA.length); return; }
+    var res = match(q);
+    show(res);
+    status.textContent = res.length ? count(res.length) : T.noneHint;
+  }
+  inQ.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(live, 200); });
+
+  root.querySelector("form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!map) return;
+    var q = inQ.value.trim();
+    if (!q) return;
+    var res = match(q);
+    if (res.length) { reset(); show(res); status.textContent = count(res.length); return; }
+    // Δεν υπάρχει συνεργάτης εκεί: βρες το μέρος (OpenStreetMap) και δείξε τους πλησιέστερους
+    status.textContent = T.searching;
+    var digits = q.replace(/\s+/g, "");
+    var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=" + CFG.lang +
+      "&countrycodes=" + (CFG.countries || "gr,al") +
+      (/^\d{5}$/.test(digits) ? "&postalcode=" + digits : "&q=" + encodeURIComponent(q));
+    fetch(url, { headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r || !r.length) { status.textContent = T.notFound.replace("%s", q); return; }
+        nearest([+r[0].lat, +r[0].lon], (r[0].display_name || q).split(",").slice(0, 2).join(","));
+      })
+      .catch(function () { status.textContent = T.notFound.replace("%s", q); });
+  });
+
+  btnNear.addEventListener("click", function () {
+    if (!navigator.geolocation) { status.textContent = T.noGeo; return; }
+    status.textContent = T.locating;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      nearest([pos.coords.latitude, pos.coords.longitude], T.yourLocation);
+    }, function () { status.textContent = T.noGeo; }, { timeout: 10000 });
+  });
+
+  list.addEventListener("click", function (e) {
+    var li = e.target.closest("li");
+    if (!li) return;
+    var m = markers[+li.dataset.i];
+    cluster.zoomToShowLayer ? cluster.zoomToShowLayer(m, function () { m.openPopup(); }) : (map.setView(m.getLatLng(), 15), m.openPopup());
+  });
+})();
+</script>

@@ -12,6 +12,8 @@
 Έξοδος:
   out/yootheme-partners-layout-el.json -> YOOtheme Builder: Library → My Layouts → Upload (ελληνικά)
   out/yootheme-partners-layout-en.json -> το ίδιο, στα αγγλικά (στήλες (EN) του Excel ή μεταγραφή ΕΛΟΤ)
+  out/partners-search-map-el.html      -> χάρτης Leaflet με αναζήτηση: YOOtheme Builder → στοιχείο HTML → επικόλληση
+  out/partners-search-map-en.html      -> το ίδιο στα αγγλικά
   out/synergates-geocoded.xlsx     -> το Excel με Lat/Lng και στήλη «Έλεγχος» (ΕΛΕΓΞΤΕ = προσεγγιστικό)
 """
 import html, json, math, os, re, sys, time, unicodedata, urllib.request, urllib.error
@@ -200,6 +202,43 @@ def make_item(p, lang):
         "link": f"https://www.google.com/maps/dir/?api=1&destination={p['lat']:.6f},{p['lng']:.6f}",
     }}
 
+TEXTS = {
+    "el": {"placeholder": "Πόλη, περιοχή, Τ.Κ. ή όνομα…", "search": "Αναζήτηση", "near": "Κοντά μου",
+           "partners": "συνεργάτες", "partner": "συνεργάτης", "directions": "Οδηγίες",
+           "noneHint": "Κανένας συνεργάτης με αυτό το όνομα — πατήστε «Αναζήτηση» για τους πλησιέστερους.",
+           "searching": "Αναζήτηση…", "nearestTo": "Πλησιέστεροι συνεργάτες σε: %s",
+           "notFound": "Δεν βρέθηκε η τοποθεσία «%s».", "locating": "Εντοπισμός θέσης…",
+           "noGeo": "Δεν ήταν δυνατός ο εντοπισμός της θέσης σας.", "yourLocation": "τη θέση σας"},
+    "en": {"placeholder": "City, area, postcode or name…", "search": "Search", "near": "Near me",
+           "partners": "partners", "partner": "partner", "directions": "Directions",
+           "noneHint": "No partner matches — press “Search” to see the nearest ones.",
+           "searching": "Searching…", "nearestTo": "Nearest partners to: %s",
+           "notFound": "Location “%s” not found.", "locating": "Locating…",
+           "noGeo": "Your location could not be determined.", "yourLocation": "your location"},
+}
+
+def zip_of(p):
+    if p["zip"]:
+        return re.sub(r"\D", "", p["zip"])
+    m = re.search(r"\b(\d{3}) ?(\d{2})\b(?!.*\b\d{3} ?\d{2}\b)", p["gaddr"])
+    return (m.group(1) + m.group(2)) if m else ""
+
+def write_html(lang, partners, outdir):
+    data = []
+    for p in partners:
+        data.append({
+            "lat": round(p["lat"], 6), "lng": round(p["lng"], 6),
+            "n": p["name"], "ne": p["name_en"] or company_en(p["name"]),
+            "c": p["city"], "ce": p["city_en"] or city_en(p["city"], p["nomos"], p["country"]),
+            "r": p["nomos"], "re": NOMOS_EN.get(p["nomos"], greeklish(p["nomos"])),
+            "a": p["addr"], "ae": p["addr_en"] or greeklish(p["addr"]),
+            "z": zip_of(p), "p": p["phone"], "e": p["email"], "w": p["web"],
+        })
+    cfg = {"lang": lang, "t": TEXTS[lang], "partners": data, "nearestCount": 5, "countries": "gr,al"}
+    tpl = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "partners-search-map.template.html"), encoding="utf-8").read()
+    out = tpl.replace("/*__CONFIG__*/{}", json.dumps(cfg, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
+    open(os.path.join(outdir, f"partners-search-map-{lang}.html"), "w", encoding="utf-8").write(out)
+
 def write_layout(lang, items, outdir):
     en = lang == "en"
     title = "Partners map" if en else "Χάρτης συνεργατών"
@@ -336,10 +375,12 @@ def main(xlsx, outdir):
             "email": str(g("Email")), "web": str(g("Ιστότοπος")), "note": str(g("Σημείωση")),
             "name_en": str(g("Επωνυμία (EN)")), "city_en": str(g("Περιοχή (EN)")),
             "addr_en": str(g("Διεύθυνση (EN)")), "note_en": str(g("Σημείωση (EN)")),
+            "gaddr": str(found[2] or ""),
         })
 
     for lang in ("el", "en"):
         write_layout(lang, [make_item(p, lang) for p in partners], outdir)
+        write_html(lang, partners, outdir)
     json.dump(cache, open(cpath, "w", encoding="utf-8"), ensure_ascii=False)
     out_x = os.path.join(outdir, "synergates-geocoded.xlsx")
     wb.save(out_x)
